@@ -1,0 +1,24 @@
+[project]
+name = "pbz-mcp"
+version = "0.1.0"
+description = "Model Context Protocol (MCP) server for Phantom Blade Zero via a live UE4SS Lua bridge"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+pbz-mcp = "pbz_mcp.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pbz_mcp"]

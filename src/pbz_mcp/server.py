@@ -1,0 +1,227 @@
+"""FastMCP server for Phantom Blade Zero (PBZ) via UE4SS live state bridge."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+
+from .bridge import BridgeError, PBZBridgeClient
+from .config import load_config
+from .game_info import (
+    get_process_status,
+    list_installed_mods,
+    list_save_files,
+    read_ue4ss_log,
+)
+
+config = load_config()
+bridge = PBZBridgeClient(config)
+
+mcp = MCPServer(
+    name="phantom-blade-zero",
+    instructions=(
+        "MCP server for inspecting and interacting with Phantom Blade Zero (PBZ) on this PC "
+        "through its local single-player UE4SS live state bridge (PBZMcpBridge). "
+        "Start with pbz_status() to check if PBZ.exe and the live bridge are active."
+    ),
+)
+
+
+@mcp.resource("pbz://state/latest", mime_type="application/json")
+def latest_state_resource() -> str:
+    """Latest periodic telemetry snapshot written by the in-game UE4SS bridge."""
+    snap = bridge.read_snapshot()
+    if snap is None:
+        return json.dumps({"available": False, "message": "No snapshot found (game may not be running)."})
+    return json.dumps(snap, indent=2)
+
+
+@mcp.tool()
+def pbz_status() -> dict[str, Any]:
+    """Check Phantom Blade Zero process status, UE4SS & bridge mod installation, and live heartbeat."""
+    proc = get_process_status()
+    snap = bridge.read_snapshot()
+    return {
+        "game_dir": str(config.game_dir),
+        "game_installed": config.exe_path.exists(),
+        "ue4ss_installed": (config.ue4ss_dir / "UE4SS.dll").exists(),
+        "bridge_mod_installed": (config.bridge_mod_dir / "Scripts" / "main.lua").exists(),
+        "bridge_mod_enabled": (config.bridge_mod_dir / "enabled.txt").exists(),
+        "ipc_dir": str(config.ipc_dir),
+        "process": proc,
+        "bridge_live": bool(snap and snap.get("_snapshot_fresh")),
+        "latest_snapshot_summary": (
+            {
+                "bridge_version": snap.get("bridge_version"),
+                "heartbeat": snap.get("heartbeat"),
+                "age_sec": snap.get("_snapshot_age_sec"),
+                "fresh": snap.get("_snapshot_fresh"),
+                "in_world": snap.get("in_world"),
+                "level_name": snap.get("level_name"),
+                "health": snap.get("health"),
+            }
+            if snap
+            else None
+        ),
+    }
+
+
+@mcp.tool()
+def pbz_ping() -> dict[str, Any]:
+    """Ping the live in-game UE4SS bridge and return round-trip latency and hook status."""
+    return bridge.call("ping")
+
+
+@mcp.tool()
+def pbz_get_state(include_attributes: bool = True, live: bool = True) -> dict[str, Any]:
+    """Read live Phantom Blade Zero player & world state (position, HP, attributes, accessories, combat log).
+
+    Args:
+        include_attributes: If True, also enumerate all player Gameplay Ability System AttributeSets.
+        live: If True, perform an immediate RPC query; if False, return the latest cached 500ms snapshot.
+    """
+    if not live:
+        snap = bridge.read_snapshot()
+        if snap is None:
+            raise BridgeError("No cached telemetry snapshot available. Launch Phantom Blade Zero first.")
+        return {"ok": True, "cached": True, "result": snap}
+    return bridge.call("get_state", {"include_attributes": include_attributes})
+
+
+@mcp.tool()
+def pbz_get_attributes() -> dict[str, Any]:
+    """Dump all Gameplay Ability System AttributeSets and values currently active on the player."""
+    return bridge.call("get_attributes")
+
+
+@mcp.tool()
+def pbz_get_nearby_actors(
+    class_name: str = "Character",
+    max_distance: float = 5000.0,
+    limit: int = 25,
+    include_health: bool = True,
+) -> dict[str, Any]:
+    """Find actors near the player (e.g. enemies, bosses, NPCs) sorted by distance with optional live HP.
+
+    Args:
+        class_name: Unreal class name to search via FindAllOf (e.g. 'Character', 'Pawn', 'Actor').
+        max_distance: Maximum distance from the player in Unreal units (cm).
+        limit: Maximum number of nearest actors to return (up to 100).
+        include_health: If True, also query each actor's BasicAttributeSet Health/Health_Max.
+    """
+    return bridge.call(
+        "get_nearby_actors",
+        {
+            "class_name": class_name,
+            "max_distance": max_distance,
+            "limit": limit,
+            "include_health": include_health,
+        },
+    )
+
+
+@mcp.tool()
+def pbz_find_objects(
+    class_name: str,
+    name_contains: str | None = None,
+    limit: int = 30,
+) -> dict[str, Any]:
+    """Search loaded Unreal Engine objects by class name and optional name filter.
+
+    Args:
+        class_name: Unreal class name passed to FindAllOf (e.g. 'PBZGameSystem', 'Character', 'UserWidget').
+        name_contains: Optional case-insensitive substring to match against each object's FullName.
+        limit: Maximum objects to return (up to 100).
+    """
+    return bridge.call(
+        "find_objects",
+        {
+            "class_name": class_name,
+            "name_contains": name_contains,
+            "limit": limit,
+        },
+    )
+
+
+@mcp.tool()
+def pbz_inspect_object(
+    target: str = "player",
+    properties: list[str] | None = None,
+    list_properties: bool = False,
+    max_properties: int = 120,
+) -> dict[str, Any]:
+    """Inspect a live Unreal object in Phantom Blade Zero.
+
+    Args:
+        target: Shortcut ('player', 'controller', 'world', 'asc', 'backpack') or full UE object path/class name.
+        properties: Optional list of property names to read from the object.
+        list_properties: If True, walk the class hierarchy and list discovered UProperty names.
+        max_properties: Maximum number of UProperties to return when list_properties=True (up to 300).
+    """
+    return bridge.call(
+        "inspect_object",
+        {
+            "target": target,
+            "properties": properties or [],
+            "list_properties": list_properties,
+            "max_properties": max_properties,
+        },
+    )
+
+
+@mcp.tool()
+def pbz_get_item_info(item_id: str) -> dict[str, Any]:
+    """Resolve localized item name and description from PBZBackPackSubsystem by item ID."""
+    return bridge.call("get_item_info", {"item_id": item_id})
+
+
+@mcp.tool()
+def pbz_get_combat_log(limit: int = 30) -> dict[str, Any]:
+    """Return recent live player attack and Sha-Chi / Combat Art ability activations."""
+    return bridge.call("get_combat_log", {"limit": limit})
+
+
+@mcp.tool()
+def pbz_exec_console_command(command: str) -> dict[str, Any]:
+    """Execute a UE5 console command inside single-player Phantom Blade Zero (e.g. 'stat fps', 'showdebug abilitysystem')."""
+    return bridge.call("exec_console_command", {"command": command})
+
+
+@mcp.tool()
+def pbz_set_time_dilation(scale: float) -> dict[str, Any]:
+    """Set global time dilation in single-player Phantom Blade Zero (clamped to 0.05..5.0; 1.0 = normal speed)."""
+    return bridge.call("set_time_dilation", {"scale": scale})
+
+
+@mcp.tool()
+def pbz_teleport_player(x: float, y: float, z: float) -> dict[str, Any]:
+    """Teleport the player pawn to world coordinates (x, y, z) in single-player Phantom Blade Zero."""
+    return bridge.call("teleport_player", {"x": x, "y": y, "z": z})
+
+
+@mcp.tool()
+def pbz_read_ue4ss_log(lines: int = 80, contains: str | None = None) -> dict[str, Any]:
+    """Read the tail of UE4SS.log with an optional case-insensitive filter (works even when the game is closed)."""
+    return read_ue4ss_log(config, lines=lines, contains=contains)
+
+
+@mcp.tool()
+def pbz_list_mods() -> dict[str, Any]:
+    """List all UE4SS mods installed in Phantom Blade Zero and whether they are enabled."""
+    return list_installed_mods(config)
+
+
+@mcp.tool()
+def pbz_list_saves() -> dict[str, Any]:
+    """List Phantom Blade Zero save and settings files with sizes and timestamps."""
+    return list_save_files(config)
+
+
+def main() -> None:
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

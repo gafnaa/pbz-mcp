@@ -1,0 +1,20 @@
+# Python virtual environment & caches
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+*.egg-info/
+
+# Runtime UE4SS IPC exchange files
+ue4ss_mod/PBZMcpBridge/ipc/*.json
+ue4ss_mod/PBZMcpBridge/ipc/*.tmp
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
