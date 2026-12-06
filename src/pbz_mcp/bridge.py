@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import threading
@@ -31,6 +32,10 @@ class PBZBridgeClient:
     @property
     def state_file(self) -> Path:
         return self.ipc_dir / "state.json"
+
+    @property
+    def inventory_cache_file(self) -> Path:
+        return self.ipc_dir / "inventory_cache.json"
 
     @property
     def cmd_file(self) -> Path:
@@ -65,6 +70,32 @@ class PBZBridgeClient:
         data["_snapshot_age_sec"] = round(age, 2)
         data["_snapshot_fresh"] = age <= self._config.stale_after_sec
         return data
+
+    def read_inventory_cache(self) -> dict[str, Any] | None:
+        """Read the latest persisted inventory snapshot written while playing in-world."""
+        if not self.inventory_cache_file.exists():
+            return None
+        try:
+            data = self._read_json_retry(self.inventory_cache_file)
+        except BridgeError:
+            return None
+        mtime = self.inventory_cache_file.stat().st_mtime
+        age = max(0.0, time.time() - mtime)
+        data["_cache_age_sec"] = round(age, 2)
+        data["_cached_at"] = dt.datetime.fromtimestamp(mtime).isoformat(timespec="seconds")
+        return data
+
+    def write_inventory_cache(self, data: dict[str, Any]) -> bool:
+        """Atomically persist an inventory snapshot to inventory_cache.json."""
+        try:
+            self.ipc_dir.mkdir(parents=True, exist_ok=True)
+            tmp = self.ipc_dir / f"inventory_cache_{uuid.uuid4().hex[:8]}.tmp"
+            clean = {k: v for k, v in data.items() if not k.startswith("_")}
+            tmp.write_text(json.dumps(clean), encoding="utf-8")
+            os.replace(tmp, self.inventory_cache_file)
+            return True
+        except OSError:
+            return False
 
     def call(
         self,
