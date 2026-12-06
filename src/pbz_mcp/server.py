@@ -16,6 +16,18 @@ from .game_info import (
     list_save_files,
     read_ue4ss_log,
 )
+from .manager import (
+    backup_saves,
+    close_game,
+    diagnose_crashes,
+    launch_game,
+    list_backups,
+    list_mod_configs,
+    read_mod_config,
+    restore_backup,
+    set_mod_enabled,
+    update_mod_config,
+)
 
 config = load_config()
 bridge = PBZBridgeClient(config)
@@ -326,6 +338,70 @@ def pbz_list_mods() -> dict[str, Any]:
 def pbz_list_saves() -> dict[str, Any]:
     """List Phantom Blade Zero save and settings files with sizes and timestamps."""
     return list_save_files(config)
+
+
+@mcp.tool()
+def pbz_backup_saves(label: str = "manual") -> dict[str, Any]:
+    """Create a timestamped backup of Phantom Blade Zero save games and settings files.
+
+    Args:
+        label: Descriptive label for this backup (e.g. 'before-you-loong', 'pre-mod-test').
+    """
+    return backup_saves(config, label=label)
+
+
+@mcp.tool()
+def pbz_list_backups() -> dict[str, Any]:
+    """List all Phantom Blade Zero save backups created by pbz_backup_saves."""
+    return list_backups(config)
+
+
+@mcp.tool()
+def pbz_restore_backup(backup_name: str, create_safety_backup: bool = True) -> dict[str, Any]:
+    """Restore a save backup (blocked if PBZ.exe is running; automatically creates a pre-restore safety backup by default)."""
+    return restore_backup(config, backup_name=backup_name, create_safety_backup=create_safety_backup)
+
+
+@mcp.tool()
+def pbz_set_mod_enabled(mod_name: str, enabled: bool) -> dict[str, Any]:
+    """Enable or disable an installed UE4SS mod (updates mods.txt or enabled.txt; restart game if currently running)."""
+    return set_mod_enabled(config, mod_name=mod_name, enabled=enabled)
+
+
+@mcp.tool()
+def pbz_list_mod_configs(mod_name: str | None = None) -> dict[str, Any]:
+    """List readable UE4SS, mod, and ReShade configuration files inside the Phantom Blade Zero installation."""
+    return list_mod_configs(config, mod_name=mod_name)
+
+
+@mcp.tool()
+def pbz_read_mod_config(relative_path: str) -> dict[str, Any]:
+    """Read a mod or UE4SS config file (relative path inside the PBZ game directory, as returned by pbz_list_mod_configs)."""
+    return read_mod_config(config, relative_path=relative_path)
+
+
+@mcp.tool()
+def pbz_update_mod_config(relative_path: str, content: str, create_backup: bool = True) -> dict[str, Any]:
+    """Update a mod or UE4SS config file inside the PBZ directory (automatically creates a .bak copy by default)."""
+    return update_mod_config(config, relative_path=relative_path, content=content, create_backup=create_backup)
+
+
+@mcp.tool()
+def pbz_launch_game(wait_for_bridge_sec: float = 0.0) -> dict[str, Any]:
+    """Launch Phantom Blade Zero (PBZ.exe) if not already running, optionally waiting up to 60s for the UE4SS bridge."""
+    return launch_game(config, bridge=bridge, wait_for_bridge_sec=wait_for_bridge_sec)
+
+
+@mcp.tool()
+def pbz_close_game(force: bool = False) -> dict[str, Any]:
+    """Close Phantom Blade Zero (PBZ.exe) cleanly, or forcefully when force=True."""
+    return close_game(force=force)
+
+
+@mcp.tool()
+def pbz_diagnose_crashes(max_findings: int = 60) -> dict[str, Any]:
+    """Inspect UE4SS crash dumps (.dmp) and scan UE4SS.log for mod errors, exceptions, and slow ticks."""
+    return diagnose_crashes(config, max_findings=max_findings)
 
 
 def main() -> None:

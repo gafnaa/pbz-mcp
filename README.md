@@ -16,7 +16,7 @@ Antigravity <--(stdio MCP)--> pbz-mcp (Python FastMCP) <--(atomic JSON IPC)--> P
 
 - **Python MCP Server (`src/pbz_mcp`)**:
   - Live tools: `pbz_ping`, `pbz_get_state`, `pbz_get_attributes`, `pbz_get_nearby_actors`, `pbz_find_objects`, `pbz_inspect_object`, `pbz_get_item_info`, `pbz_get_inventory`, `pbz_check_items_owned`, `pbz_get_combat_log`, `pbz_exec_console_command`, `pbz_set_time_dilation`, `pbz_teleport_player`.
-  - Offline / tracker tools: `pbz_status`, `pbz_weapon_catalog`, `pbz_find_collectibles`, `pbz_read_ue4ss_log`, `pbz_list_mods`, `pbz_list_saves`.
+  - Offline / tracker & manager tools: `pbz_status`, `pbz_weapon_catalog`, `pbz_find_collectibles`, `pbz_read_ue4ss_log`, `pbz_list_mods`, `pbz_set_mod_enabled`, `pbz_list_mod_configs`, `pbz_read_mod_config`, `pbz_update_mod_config`, `pbz_list_saves`, `pbz_backup_saves`, `pbz_list_backups`, `pbz_restore_backup`, `pbz_launch_game`, `pbz_close_game`, `pbz_diagnose_crashes`.
   - MCP Resource: `pbz://state/latest`.
 
 ## Setup & Usage
