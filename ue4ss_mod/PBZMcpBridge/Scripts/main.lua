@@ -5,7 +5,7 @@
 local UEHelpers = require("UEHelpers")
 local json = require("json")
 
-local BRIDGE_VERSION = "0.1.0"
+local BRIDGE_VERSION = "0.2.0"
 local MOD_DIR = (debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[\\/])") or "") .. "..\\"
 local IPC_DIR = MOD_DIR .. "ipc\\"
 local STATE_FILE = IPC_DIR .. "state.json"
@@ -779,6 +779,161 @@ function handlers.get_item_info(params)
         name = loc_name or item_id,
         desc_key = desc_key,
         description = loc_desc,
+    }
+end
+
+local function read_bp_container_map(bp, field_name, filter_lower, max_items)
+    local ok_map, tmap = pcall(function() return bp[field_name] end)
+    if not (ok_map and tmap ~= nil) then return nil end
+    local ok_fe = pcall(function() return tmap.ForEach end)
+    if not (ok_fe and type(tmap.ForEach) == "function") then return nil end
+
+    local items = {}
+    local total = 0
+    local ok_iter = pcall(function()
+        tmap:ForEach(function(k, v)
+            local sid = fname_str(unwrap(k))
+            if not sid or sid == "" or sid == "None" then return end
+            total = total + 1
+            if #items >= max_items then return end
+
+            local loc_name = nil
+            pcall(function()
+                local prop = bp:GetPropData(FName(sid))
+                if prop and prop.ItemName and prop.ItemName.Key then
+                    loc_name = localize_key(prop.ItemName.Key)
+                end
+            end)
+
+            local display = loc_name or sid
+            if filter_lower then
+                local match_id = string.find(string.lower(sid), filter_lower, 1, true)
+                local match_name = string.find(string.lower(display), filter_lower, 1, true)
+                if not (match_id or match_name) then return end
+            end
+
+            local count = nil
+            pcall(function()
+                local val = unwrap(v)
+                if type(val) == "number" then
+                    count = val
+                elseif val ~= nil then
+                    if type(val.Count) == "number" then count = val.Count
+                    elseif type(val.Num) == "number" then count = val.Num
+                    elseif type(val.StackCount) == "number" then count = val.StackCount
+                    elseif type(val.Level) == "number" then count = val.Level
+                    end
+                end
+            end)
+
+            items[#items + 1] = {
+                id = sid,
+                name = display,
+                count = count,
+            }
+        end)
+    end)
+    if not ok_iter then return nil end
+    return { total = total, returned = #items, items = items }
+end
+
+function handlers.get_inventory(params)
+    local player = get_player()
+    if not player then return { in_world = false, containers = {}, equipped_accessories = {} } end
+    local bp = get_backpack(player)
+    if not bp then error("PBZBackPackSubsystem not available") end
+
+    local filter_lower = (params and params.filter_text and params.filter_text ~= "")
+        and string.lower(tostring(params.filter_text)) or nil
+    local max_per = math.min(tonumber(params and params.max_per_container) or 300, 500)
+
+    local containers = {}
+    local scanned = {}
+
+    -- Always check known PBZ backpack maps first
+    for _, fname in ipairs({ "Weapons", "PrimaryWeapons", "ShaChiWeapons", "ShaqiWeapons", "Accessories", "Inventories" }) do
+        scanned[fname] = true
+        local res = read_bp_container_map(bp, fname, filter_lower, max_per)
+        if res then containers[fname] = res end
+    end
+
+    -- Dynamically discover any additional TMap properties on PBZBackPackSubsystem
+    pcall(function()
+        local cur = bp:GetClass()
+        local depth = 0
+        while valid(cur) and depth < 5 do
+            depth = depth + 1
+            local cname = fname_str(cur:GetFName()) or ""
+            if cname == "WorldSubsystem" or cname == "Subsystem" or cname == "Object" then break end
+            cur:ForEachProperty(function(prop)
+                local pname = fname_str(prop:GetFName())
+                if pname and not scanned[pname] then
+                    scanned[pname] = true
+                    local res = read_bp_container_map(bp, pname, filter_lower, max_per)
+                    if res and res.total > 0 then
+                        containers[pname] = res
+                    end
+                end
+            end)
+            local ok_sup, sup = pcall(function() return cur:GetSuperStruct() end)
+            cur = (ok_sup and valid(sup)) and sup or nil
+        end
+    end)
+
+    return {
+        in_world = true,
+        equipped_accessories = read_accessories(player, true),
+        containers = containers,
+    }
+end
+
+function handlers.check_items_owned(params)
+    local item_ids = params and params.item_ids
+    if type(item_ids) ~= "table" or #item_ids == 0 then
+        error("item_ids array is required")
+    end
+    local player = get_player()
+    if not player then return { in_world = false, results = {} } end
+    local bp = get_backpack(player)
+    if not bp then error("PBZBackPackSubsystem not available") end
+
+    -- Collect searchable TMap fields on backpack
+    local map_fields = {}
+    local seen = {}
+    for _, fname in ipairs({ "Inventories", "Accessories", "Weapons", "PrimaryWeapons", "ShaChiWeapons", "ShaqiWeapons" }) do
+        seen[fname] = true
+        local ok_m, m = pcall(function() return bp[fname] end)
+        if ok_m and m ~= nil and pcall(function() return m.Contains end) then
+            map_fields[#map_fields + 1] = { name = fname, map = m }
+        end
+    end
+
+    local owned = {}
+    local missing = {}
+    for _, raw_id in ipairs(item_ids) do
+        local sid = tostring(raw_id)
+        local found_in = nil
+        for _, mf in ipairs(map_fields) do
+            local ok_has, has = pcall(function() return mf.map:Contains(FName(sid)) end)
+            if ok_has and has == true then
+                found_in = mf.name
+                break
+            end
+        end
+        if found_in then
+            owned[#owned + 1] = { id = sid, container = found_in }
+        else
+            missing[#missing + 1] = sid
+        end
+    end
+
+    return {
+        in_world = true,
+        checked = #item_ids,
+        owned_count = #owned,
+        missing_count = #missing,
+        owned = owned,
+        missing = missing,
     }
 end
 

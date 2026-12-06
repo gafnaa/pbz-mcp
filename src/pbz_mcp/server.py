@@ -8,6 +8,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from .bridge import BridgeError, PBZBridgeClient
+from .catalog import diff_owned_weapons, search_collectibles, search_weapon_catalog
 from .config import load_config
 from .game_info import (
     get_process_status,
@@ -175,6 +176,114 @@ def pbz_inspect_object(
 def pbz_get_item_info(item_id: str) -> dict[str, Any]:
     """Resolve localized item name and description from PBZBackPackSubsystem by item ID."""
     return bridge.call("get_item_info", {"item_id": item_id})
+
+
+@mcp.tool()
+def pbz_weapon_catalog(
+    slot_type: str | None = None,
+    archetype: str | None = None,
+    query: str | None = None,
+) -> dict[str, Any]:
+    """Search the offline Phantom Blade Zero catalog of Primary Weapons and Phantom Edges (works without running the game).
+
+    Args:
+        slot_type: Optional filter: 'primary' or 'phantom_edge'.
+        archetype: Optional filter (e.g. 'One-Handed', 'Dual-Wield', 'Two-Handed', 'Destructive', 'Ranged', 'Martial', 'Summoning', 'Artifice').
+        query: Optional case-insensitive search term matched against weapon name, source, or notes.
+    """
+    return search_weapon_catalog(slot_type=slot_type, archetype=archetype, query=query)
+
+
+@mcp.tool()
+def pbz_get_inventory(
+    filter_text: str | None = None,
+    compare_weapon_catalog: bool = True,
+    max_per_container: int = 300,
+) -> dict[str, Any]:
+    """Read live owned weapons, accessories, and inventory items from PBZBackPackSubsystem.
+
+    Args:
+        filter_text: Optional case-insensitive substring filter on item ID or localized display name.
+        compare_weapon_catalog: If True, cross-reference owned item names against the PBZ weapon catalog to show missing weapons.
+        max_per_container: Maximum items returned per backpack TMap container (up to 500).
+    """
+    resp = bridge.call(
+        "get_inventory",
+        {
+            "filter_text": filter_text or "",
+            "max_per_container": max_per_container,
+        },
+    )
+    if compare_weapon_catalog and isinstance(resp.get("result"), dict):
+        names: list[str] = []
+        containers = resp["result"].get("containers") or {}
+        if isinstance(containers, dict):
+            for cdata in containers.values():
+                if isinstance(cdata, dict):
+                    for item in cdata.get("items") or []:
+                        if isinstance(item, dict):
+                            if item.get("name"):
+                                names.append(str(item["name"]))
+                            if item.get("id"):
+                                names.append(str(item["id"]))
+        resp["weapon_catalog_diff"] = diff_owned_weapons(names)
+    return resp
+
+
+@mcp.tool()
+def pbz_check_items_owned(item_ids: list[str]) -> dict[str, Any]:
+    """Check whether specific internal item IDs are owned in PBZBackPackSubsystem."""
+    return bridge.call("check_items_owned", {"item_ids": item_ids})
+
+
+@mcp.tool()
+def pbz_find_collectibles(
+    map_name: str | None = None,
+    category: str | None = None,
+    query: str | None = None,
+    near_x: float | None = None,
+    near_y: float | None = None,
+    near_z: float | None = None,
+    use_live_position: bool = False,
+    limit: int = 25,
+) -> dict[str, Any]:
+    """Search Phantom Blade Zero map collectibles from PBZMapMarkers data (offline or sorted by live player distance).
+
+    Args:
+        map_name: Optional map filter (e.g. 'XiGu', 'PangZhen', 'FuJiZhiLin', 'LuJiaCun', 'MeiGuHu', 'HouJie', 'XiMeng').
+        category: Optional category ('materials', 'letters', 'questitems', 'dust', 'carvings', 'talismans', 'treasures').
+        query: Optional substring filter matched against item IDs, actor IDs, or container type ('chest'/'ground').
+        near_x: Optional X coordinate for 3D distance sorting.
+        near_y: Optional Y coordinate for 3D distance sorting.
+        near_z: Optional Z coordinate for 3D distance sorting.
+        use_live_position: If True, read the player's current (x, y, z) from the live UE4SS bridge and sort nearest first.
+        limit: Maximum entries to return (up to 100).
+    """
+    near: tuple[float, float, float] | None = None
+    if use_live_position:
+        snap = bridge.read_snapshot()
+        loc = None
+        if snap and snap.get("_snapshot_fresh") and isinstance(snap.get("player"), dict):
+            loc = snap["player"].get("location")
+        if loc is None:
+            live_resp = bridge.call("get_state", {"include_attributes": False})
+            player = (live_resp.get("result") or {}).get("player") or {}
+            loc = player.get("location")
+        if not isinstance(loc, dict) or not all(k in loc for k in ("x", "y", "z")):
+            raise BridgeError("Could not read live player location (make sure you are loaded in-world).")
+        near = (float(loc["x"]), float(loc["y"]), float(loc["z"]))
+    elif near_x is not None and near_y is not None and near_z is not None:
+        near = (near_x, near_y, near_z)
+
+    data_lua = config.mods_dir / "PBZMapMarkers" / "Scripts" / "data.lua"
+    return search_collectibles(
+        data_lua_path=data_lua,
+        map_name=map_name,
+        category=category,
+        query=query,
+        near=near,
+        limit=limit,
+    )
 
 
 @mcp.tool()
