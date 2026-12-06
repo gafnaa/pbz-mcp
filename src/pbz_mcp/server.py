@@ -51,11 +51,26 @@ def latest_state_resource() -> str:
     return json.dumps(snap, indent=2)
 
 
+@mcp.resource("pbz://inventory/latest", mime_type="application/json")
+def latest_inventory_resource() -> str:
+    """Latest persisted inventory & weapon cache written automatically while playing in-world."""
+    inv = bridge.read_inventory_cache()
+    if inv is None:
+        return json.dumps(
+            {
+                "available": False,
+                "message": "No cached inventory found yet. Enter a save in Phantom Blade Zero once to populate it.",
+            }
+        )
+    return json.dumps(inv, indent=2)
+
+
 @mcp.tool()
 def pbz_status() -> dict[str, Any]:
     """Check Phantom Blade Zero process status, UE4SS & bridge mod installation, and live heartbeat."""
     proc = get_process_status()
     snap = bridge.read_snapshot()
+    inv_cache = bridge.read_inventory_cache()
     return {
         "game_dir": str(config.game_dir),
         "game_installed": config.exe_path.exists(),
@@ -65,6 +80,17 @@ def pbz_status() -> dict[str, Any]:
         "ipc_dir": str(config.ipc_dir),
         "process": proc,
         "bridge_live": bool(snap and snap.get("_snapshot_fresh")),
+        "inventory_cache_available": inv_cache is not None,
+        "inventory_cache_info": (
+            {
+                "cached_at": inv_cache.get("_cached_at"),
+                "age_sec": inv_cache.get("_cache_age_sec"),
+                "level_name": inv_cache.get("level_name"),
+                "containers": list((inv_cache.get("containers") or {}).keys()),
+            }
+            if inv_cache
+            else None
+        ),
         "latest_snapshot_summary": (
             {
                 "bridge_version": snap.get("bridge_version"),
@@ -206,45 +232,187 @@ def pbz_weapon_catalog(
     return search_weapon_catalog(slot_type=slot_type, archetype=archetype, query=query)
 
 
+def _filter_inventory_result(
+    result: dict[str, Any],
+    filter_text: str | None,
+    max_per_container: int,
+) -> dict[str, Any]:
+    """Apply optional substring filter and item cap to a cached inventory payload."""
+    needle = filter_text.strip().lower() if filter_text else None
+    cap = max(1, min(max_per_container, 500))
+    filtered_containers: dict[str, Any] = {}
+    containers = result.get("containers") or {}
+    if isinstance(containers, dict):
+        for cname, cdata in containers.items():
+            if not isinstance(cdata, dict):
+                continue
+            items = cdata.get("items") or []
+            matched = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                if needle:
+                    iid = str(item.get("id") or "").lower()
+                    iname = str(item.get("name") or "").lower()
+                    if needle not in iid and needle not in iname:
+                        continue
+                matched.append(item)
+                if len(matched) >= cap:
+                    break
+            filtered_containers[cname] = {
+                "total": cdata.get("total", len(items)),
+                "returned": len(matched),
+                "items": matched,
+            }
+    out = dict(result)
+    out["containers"] = filtered_containers
+    return out
+
+
+def _collect_item_names(result: dict[str, Any]) -> list[str]:
+    names: list[str] = []
+    containers = result.get("containers") or {}
+    if isinstance(containers, dict):
+        for cdata in containers.values():
+            if isinstance(cdata, dict):
+                for item in cdata.get("items") or []:
+                    if isinstance(item, dict):
+                        if item.get("name"):
+                            names.append(str(item["name"]))
+                        if item.get("id"):
+                            names.append(str(item["id"]))
+    return names
+
+
 @mcp.tool()
 def pbz_get_inventory(
     filter_text: str | None = None,
     compare_weapon_catalog: bool = True,
     max_per_container: int = 300,
+    prefer_live: bool = True,
 ) -> dict[str, Any]:
-    """Read live owned weapons, accessories, and inventory items from PBZBackPackSubsystem.
+    """Read owned weapons, accessories, and inventory items (live when playing, or automatically from offline cache).
 
     Args:
         filter_text: Optional case-insensitive substring filter on item ID or localized display name.
         compare_weapon_catalog: If True, cross-reference owned item names against the PBZ weapon catalog to show missing weapons.
         max_per_container: Maximum items returned per backpack TMap container (up to 500).
+        prefer_live: If True, query the live UE4SS bridge when running and fall back to inventory_cache.json when offline.
     """
-    resp = bridge.call(
-        "get_inventory",
-        {
-            "filter_text": filter_text or "",
-            "max_per_container": max_per_container,
-        },
-    )
+    resp: dict[str, Any] | None = None
+    snap = bridge.read_snapshot() if prefer_live else None
+    bridge_is_live = bool(snap and snap.get("_snapshot_fresh"))
+
+    if prefer_live and bridge_is_live:
+        try:
+            resp = bridge.call(
+                "get_inventory",
+                {
+                    "filter_text": filter_text or "",
+                    "max_per_container": max_per_container,
+                },
+            )
+            resp["source"] = "live"
+            resp["cached"] = False
+            if not filter_text and isinstance(resp.get("result"), dict) and resp["result"].get("in_world"):
+                bridge.write_inventory_cache(resp["result"])
+        except BridgeError:
+            resp = None
+
+    if resp is None:
+        cached = bridge.read_inventory_cache()
+        if cached is not None:
+            filtered = _filter_inventory_result(cached, filter_text, max_per_container)
+            resp = {
+                "ok": True,
+                "source": "cache",
+                "cached": True,
+                "cached_at": cached.get("_cached_at"),
+                "cache_age_sec": cached.get("_cache_age_sec"),
+                "result": filtered,
+            }
+        elif prefer_live:
+            # No cache yet and live snapshot wasn't fresh: attempt direct RPC in case state.json hasn't ticked yet
+            try:
+                resp = bridge.call(
+                    "get_inventory",
+                    {
+                        "filter_text": filter_text or "",
+                        "max_per_container": max_per_container,
+                    },
+                )
+                resp["source"] = "live"
+                resp["cached"] = False
+                if not filter_text and isinstance(resp.get("result"), dict) and resp["result"].get("in_world"):
+                    bridge.write_inventory_cache(resp["result"])
+            except BridgeError as exc:
+                raise BridgeError(
+                    "Game is not running and no offline inventory cache exists yet. "
+                    "Launch Phantom Blade Zero and load your save once (~3s) so PBZMcpBridge saves inventory_cache.json."
+                ) from exc
+        else:
+            raise BridgeError(
+                "No offline inventory cache found yet. Launch Phantom Blade Zero and load your save once (~3s) to populate it."
+            )
+
     if compare_weapon_catalog and isinstance(resp.get("result"), dict):
-        names: list[str] = []
-        containers = resp["result"].get("containers") or {}
-        if isinstance(containers, dict):
-            for cdata in containers.values():
-                if isinstance(cdata, dict):
-                    for item in cdata.get("items") or []:
-                        if isinstance(item, dict):
-                            if item.get("name"):
-                                names.append(str(item["name"]))
-                            if item.get("id"):
-                                names.append(str(item["id"]))
-        resp["weapon_catalog_diff"] = diff_owned_weapons(names)
+        # Always compute weapon catalog diff against full unfiltered cache if filter_text was set on cached reads
+        diff_source = resp["result"]
+        if resp.get("cached") and filter_text:
+            full_cache = bridge.read_inventory_cache()
+            if full_cache is not None:
+                diff_source = full_cache
+        resp["weapon_catalog_diff"] = diff_owned_weapons(_collect_item_names(diff_source))
     return resp
 
 
 @mcp.tool()
-def pbz_check_items_owned(item_ids: list[str]) -> dict[str, Any]:
-    """Check whether specific internal item IDs are owned in PBZBackPackSubsystem."""
+def pbz_check_items_owned(item_ids: list[str], prefer_live: bool = True) -> dict[str, Any]:
+    """Check whether specific internal item IDs are owned (live via UE4SS, or from offline inventory cache when game is closed)."""
+    snap = bridge.read_snapshot() if prefer_live else None
+    if prefer_live and snap and snap.get("_snapshot_fresh"):
+        try:
+            resp = bridge.call("check_items_owned", {"item_ids": item_ids})
+            resp["source"] = "live"
+            return resp
+        except BridgeError:
+            pass
+
+    cached = bridge.read_inventory_cache()
+    if cached is not None:
+        id_to_container: dict[str, str] = {}
+        containers = cached.get("containers") or {}
+        if isinstance(containers, dict):
+            for cname, cdata in containers.items():
+                if isinstance(cdata, dict):
+                    for item in cdata.get("items") or []:
+                        if isinstance(item, dict) and item.get("id"):
+                            id_to_container.setdefault(str(item["id"]).lower(), cname)
+        owned = []
+        missing = []
+        for raw_id in item_ids:
+            sid = str(raw_id)
+            container = id_to_container.get(sid.lower())
+            if container:
+                owned.append({"id": sid, "container": container})
+            else:
+                missing.append(sid)
+        return {
+            "ok": True,
+            "source": "cache",
+            "cached": True,
+            "cached_at": cached.get("_cached_at"),
+            "cache_age_sec": cached.get("_cache_age_sec"),
+            "result": {
+                "in_world": False,
+                "checked": len(item_ids),
+                "owned_count": len(owned),
+                "missing_count": len(missing),
+                "owned": owned,
+                "missing": missing,
+            },
+        }
+
     return bridge.call("check_items_owned", {"item_ids": item_ids})
 
 

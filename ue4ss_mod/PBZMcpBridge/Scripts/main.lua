@@ -5,10 +5,11 @@
 local UEHelpers = require("UEHelpers")
 local json = require("json")
 
-local BRIDGE_VERSION = "0.2.0"
+local BRIDGE_VERSION = "0.3.0"
 local MOD_DIR = (debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[\\/])") or "") .. "..\\"
 local IPC_DIR = MOD_DIR .. "ipc\\"
 local STATE_FILE = IPC_DIR .. "state.json"
+local INVENTORY_CACHE_FILE = IPC_DIR .. "inventory_cache.json"
 local CMD_FILE = IPC_DIR .. "cmd.json"
 
 local function log(fmt, ...)
@@ -837,15 +838,19 @@ local function read_bp_container_map(bp, field_name, filter_lower, max_items)
     return { total = total, returned = #items, items = items }
 end
 
-function handlers.get_inventory(params)
+local function build_inventory_snapshot(filter_lower, max_per)
     local player = get_player()
-    if not player then return { in_world = false, containers = {}, equipped_accessories = {} } end
+    if not player then
+        return {
+            bridge_version = BRIDGE_VERSION,
+            wall_time = os.time(),
+            in_world = false,
+            containers = {},
+            equipped_accessories = {},
+        }
+    end
     local bp = get_backpack(player)
     if not bp then error("PBZBackPackSubsystem not available") end
-
-    local filter_lower = (params and params.filter_text and params.filter_text ~= "")
-        and string.lower(tostring(params.filter_text)) or nil
-    local max_per = math.min(tonumber(params and params.max_per_container) or 300, 500)
 
     local containers = {}
     local scanned = {}
@@ -880,11 +885,35 @@ function handlers.get_inventory(params)
         end
     end)
 
+    local level_name = nil
+    local gs = get_obj("/Script/Engine.Default__GameplayStatics")
+    if gs then
+        pcall(function()
+            local lvl = gs:GetCurrentLevelName(player, true)
+            level_name = fname_str(lvl) or tostring(lvl)
+        end)
+    end
+
     return {
+        bridge_version = BRIDGE_VERSION,
+        wall_time = os.time(),
         in_world = true,
+        level_name = level_name,
+        ng_cycle = cached_ng_cycle,
         equipped_accessories = read_accessories(player, true),
         containers = containers,
     }
+end
+
+function handlers.get_inventory(params)
+    local filter_lower = (params and params.filter_text and params.filter_text ~= "")
+        and string.lower(tostring(params.filter_text)) or nil
+    local max_per = math.min(tonumber(params and params.max_per_container) or 300, 500)
+    local snap = build_inventory_snapshot(filter_lower, max_per)
+    if snap.in_world and not filter_lower then
+        write_json_file(INVENTORY_CACHE_FILE, snap)
+    end
+    return snap
 end
 
 function handlers.check_items_owned(params)
@@ -1051,6 +1080,32 @@ LoopInGameThreadWithDelay(500, function()
     pcall(function()
         local snap = build_state_snapshot(false)
         write_json_file(STATE_FILE, snap)
+    end)
+    return false
+end)
+
+-- Periodic offline inventory cache loop (every 10s, or ~3s after entering a new pawn/world)
+local inv_last_pawn_addr, inv_next_write = nil, 0
+LoopInGameThreadWithDelay(1500, function()
+    pcall(function()
+        local player = get_player()
+        if not player then
+            inv_last_pawn_addr = nil
+            return
+        end
+        local now = os.clock()
+        local addr = player:GetAddress()
+        if addr ~= inv_last_pawn_addr then
+            inv_last_pawn_addr = addr
+            inv_next_write = now + 3.0
+            return
+        end
+        if now < inv_next_write then return end
+        inv_next_write = now + 10.0
+        local snap = build_inventory_snapshot(nil, 500)
+        if snap.in_world then
+            write_json_file(INVENTORY_CACHE_FILE, snap)
+        end
     end)
     return false
 end)

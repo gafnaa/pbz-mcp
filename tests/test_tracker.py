@@ -134,10 +134,27 @@ def test_get_inventory_catalog_diff_via_mock_bridge(tmp_path: Path, monkeypatch)
     t.start()
     try:
         out = srv.pbz_get_inventory(compare_weapon_catalog=True)
+        assert out["source"] == "live"
         owned = {w["name"] for w in out["weapon_catalog_diff"]["owned"]}
         assert "Sanguine" in owned
         assert "Tiger Cannon" in owned
         assert out["weapon_catalog_diff"]["missing_count"] == len(WEAPON_CATALOG) - 2
+        # Live unfiltered call should also auto-populate inventory_cache.json
+        assert mock_client.inventory_cache_file.exists()
     finally:
         stop.set()
         t.join(timeout=1.0)
+
+    # Now with bridge stopped (offline), pbz_get_inventory & pbz_check_items_owned should serve from cache!
+    cached_out = srv.pbz_get_inventory(filter_text="tiger", compare_weapon_catalog=True)
+    assert cached_out["source"] == "cache"
+    assert cached_out["cached"] is True
+    assert cached_out["result"]["containers"]["Weapons"]["returned"] == 1
+    assert cached_out["result"]["containers"]["Weapons"]["items"][0]["name"] == "Tiger Cannon"
+    # Weapon catalog diff should still reflect full cached inventory (2 owned)
+    assert cached_out["weapon_catalog_diff"]["owned_matched_count"] == 2
+
+    check_out = srv.pbz_check_items_owned(["WP_Sanguine", "PE_Missing"])
+    assert check_out["source"] == "cache"
+    assert check_out["result"]["owned_count"] == 1
+    assert check_out["result"]["missing"] == ["PE_Missing"]

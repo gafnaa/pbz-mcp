@@ -122,8 +122,8 @@ Once connected, just talk naturally to your assistant:
 | `pbz_find_objects` | Search loaded UE5 objects by class name and optional name substring. |
 | `pbz_inspect_object` | Inspect `player`, `controller`, `world`, `asc`, `backpack`, or any UE path; read properties or list UProperties. |
 | `pbz_get_item_info` | Resolve localized item name & description from `PBZBackPackSubsystem` by item ID. |
-| `pbz_get_inventory` | Dump owned weapons, accessories, and backpack containers with optional missing-weapon catalog diff. |
-| `pbz_check_items_owned` | Check ownership of specific internal item IDs in `PBZBackPackSubsystem`. |
+| `pbz_get_inventory` | Dump owned weapons, accessories, and backpack containers with missing-weapon catalog diff (auto-falls back to `inventory_cache.json` offline!). |
+| `pbz_check_items_owned` | Check ownership of specific internal item IDs in `PBZBackPackSubsystem` (live or offline cache). |
 | `pbz_get_combat_log` | Retrieve the recent ring buffer of local player attack & Sha-Chi/Combat Art activations. |
 
 ### Single-Player Controls
@@ -153,7 +153,9 @@ Once connected, just talk naturally to your assistant:
 | `pbz_read_ue4ss_log` | Read the tail of `UE4SS.log` with optional substring filter. |
 | `pbz_diagnose_crashes` | Inspect `crash_*.dmp` dumps and group `UE4SS.log` errors/slow ticks by mod. |
 
-**MCP Resource:** `pbz://state/latest` — returns the latest periodic `state.json` snapshot.
+**MCP Resources:**
+- `pbz://state/latest` — latest periodic `state.json` snapshot.
+- `pbz://inventory/latest` — latest auto-persisted `inventory_cache.json` snapshot (updated automatically every 10s while in-world so weapons & items can be queried offline!).
 
 ---
 
