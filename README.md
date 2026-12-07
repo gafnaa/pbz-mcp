@@ -110,7 +110,7 @@ Once connected, just talk naturally to your assistant:
 
 ---
 
-## Tool Reference (32 Tools + 2 Resources)
+## Tool Reference (34 Tools + 2 Resources)
 
 ### Live Game State & UE5 Introspection
 | Tool | Description |
@@ -123,6 +123,8 @@ Once connected, just talk naturally to your assistant:
 | `pbz_inspect_object` | Inspect `player`, `controller`, `world`, `asc`, `backpack`, or any UE path; read properties or list UProperties. |
 | `pbz_get_item_info` | Resolve localized item name & description from `PBZBackPackSubsystem` by item ID. |
 | `pbz_get_weapons` | List owned Primary Weapons & Phantom Edges with upgrade `level`, `soul_tempered` (`bAlreadySnapSoul`) status, English names, and missing catalog weapons (live or offline cache). |
+| `pbz_get_loadout` | Show equipped Primary Weapons, Phantom Edges, Accessories, and Gourd/Medicine levels (live or offline cache). |
+| `pbz_material_tracker` | Track upgrade material stock (`Weapon_Material_*`, `Ac_Material_*`, `Medi_Material_*`, Reforge) paired with `PBZMapMarkers` farming locations (offline or sorted by live position). |
 | `pbz_get_inventory` | Dump owned weapons, accessories, and backpack containers with missing-weapon catalog diff (auto-falls back to `inventory_cache.json` offline!). |
 | `pbz_check_items_owned` | Check ownership of specific internal item IDs in `PBZBackPackSubsystem` (live or offline cache). |
 | `pbz_get_combat_log` | Retrieve the recent ring buffer of local player attack & Sha-Chi/Combat Art activations. |
