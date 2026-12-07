@@ -5,7 +5,7 @@
 local UEHelpers = require("UEHelpers")
 local json = require("json")
 
-local BRIDGE_VERSION = "0.3.0"
+local BRIDGE_VERSION = "0.4.0"
 local MOD_DIR = (debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[\\/])") or "") .. "..\\"
 local IPC_DIR = MOD_DIR .. "ipc\\"
 local STATE_FILE = IPC_DIR .. "state.json"
@@ -814,6 +814,22 @@ local function read_bp_container_map(bp, field_name, filter_lower, max_items)
             end
 
             local count = nil
+            local level = nil
+            local soul_tempered = nil
+
+            -- Official PBZBackPackSubsystem:GetWeaponLevel(FName(id), isMain)
+            if field_name == "MainWeaponInfos" then
+                local ok_lvl, lvl = pcall(function() return bp:GetWeaponLevel(FName(sid), true) end)
+                if ok_lvl and type(lvl) == "number" and finite(lvl) then
+                    level = math.floor(lvl)
+                end
+            elseif field_name == "ShaqiWeaponInfos" then
+                local ok_lvl, lvl = pcall(function() return bp:GetWeaponLevel(FName(sid), false) end)
+                if ok_lvl and type(lvl) == "number" and finite(lvl) then
+                    level = math.floor(lvl)
+                end
+            end
+
             pcall(function()
                 local val = unwrap(v)
                 if type(val) == "number" then
@@ -822,7 +838,25 @@ local function read_bp_container_map(bp, field_name, filter_lower, max_items)
                     if type(val.Count) == "number" then count = val.Count
                     elseif type(val.Num) == "number" then count = val.Num
                     elseif type(val.StackCount) == "number" then count = val.StackCount
-                    elseif type(val.Level) == "number" then count = val.Level
+                    end
+
+                    if level == nil then
+                        if type(val.WeaponLevel) == "number" and finite(val.WeaponLevel) then
+                            level = math.floor(val.WeaponLevel)
+                        elseif type(val.ShaChiWeaponLevel) == "number" and finite(val.ShaChiWeaponLevel) then
+                            level = math.floor(val.ShaChiWeaponLevel)
+                        elseif type(val.AccessoryLevel) == "number" and finite(val.AccessoryLevel) then
+                            level = math.floor(val.AccessoryLevel)
+                        elseif type(val.MedicineLevel) == "number" and finite(val.MedicineLevel) then
+                            level = math.floor(val.MedicineLevel)
+                        elseif type(val.Level) == "number" and finite(val.Level) then
+                            level = math.floor(val.Level)
+                        end
+                    end
+
+                    local ok_ss, ss = pcall(function() return val.bAlreadySnapSoul end)
+                    if ok_ss and type(ss) == "boolean" then
+                        soul_tempered = ss
                     end
                 end
             end)
@@ -831,6 +865,8 @@ local function read_bp_container_map(bp, field_name, filter_lower, max_items)
                 id = sid,
                 name = display,
                 count = count,
+                level = level,
+                soul_tempered = soul_tempered,
             }
         end)
     end)
@@ -856,7 +892,7 @@ local function build_inventory_snapshot(filter_lower, max_per)
     local scanned = {}
 
     -- Always check known PBZ backpack maps first
-    for _, fname in ipairs({ "Weapons", "PrimaryWeapons", "ShaChiWeapons", "ShaqiWeapons", "Accessories", "Inventories" }) do
+    for _, fname in ipairs({ "MainWeaponInfos", "ShaqiWeaponInfos", "Accessories", "Inventories", "MedicineInfos", "CraftingRecipes" }) do
         scanned[fname] = true
         local res = read_bp_container_map(bp, fname, filter_lower, max_per)
         if res then containers[fname] = res end
@@ -914,6 +950,24 @@ function handlers.get_inventory(params)
         write_json_file(INVENTORY_CACHE_FILE, snap)
     end
     return snap
+end
+
+function handlers.get_weapons()
+    local snap = build_inventory_snapshot(nil, 500)
+    if snap.in_world then
+        write_json_file(INVENTORY_CACHE_FILE, snap)
+    end
+    local main_c = snap.containers and snap.containers.MainWeaponInfos
+    local shaqi_c = snap.containers and snap.containers.ShaqiWeaponInfos
+    return {
+        bridge_version = BRIDGE_VERSION,
+        wall_time = snap.wall_time,
+        in_world = snap.in_world,
+        level_name = snap.level_name,
+        ng_cycle = snap.ng_cycle,
+        primary_weapons = (main_c and main_c.items) or {},
+        phantom_edges = (shaqi_c and shaqi_c.items) or {},
+    }
 end
 
 function handlers.check_items_owned(params)

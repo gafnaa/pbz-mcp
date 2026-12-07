@@ -10,7 +10,9 @@ from pathlib import Path
 from pbz_mcp.catalog import (
     WEAPON_CATALOG,
     diff_owned_weapons,
+    enrich_weapons_list,
     load_map_collectibles,
+    resolve_weapon_entry,
     search_collectibles,
     search_weapon_catalog,
 )
@@ -48,6 +50,33 @@ def test_diff_owned_weapons() -> None:
     assert diff["owned_matched_count"] + diff["missing_count"] == diff["catalog_total"]
 
 
+def test_internal_id_resolution_and_soul_tempered() -> None:
+    base = resolve_weapon_entry("Tang", soul_tempered=False)
+    assert base is not None and base.name == "Sanguine"
+    st = resolve_weapon_entry("Tang", soul_tempered=True)
+    assert st is not None and st.name == "Infernal Rouge"
+
+    edge = resolve_weapon_entry("ZhuoBiDun")
+    assert edge is not None and edge.name == "Bastion"
+
+    diff = diff_owned_weapons(["Tang", "BrutalAxe"], soul_tempered_ids={"Tang"})
+    owned_names = {w["name"] for w in diff["owned"]}
+    assert {"Sanguine", "Infernal Rouge", "Dread Axe"}.issubset(owned_names)
+
+    enriched = enrich_weapons_list(
+        [
+            {"id": "Tang", "name": "Tang", "level": 9, "soul_tempered": True},
+            {"id": "IronBlade", "name": "IronBlade", "level": 3, "soul_tempered": False},
+        ],
+        "primary",
+    )
+    assert enriched[0]["name"] == "Infernal Rouge"
+    assert enriched[0]["level"] == 9
+    assert enriched[0]["soul_tempered"] is True
+    assert enriched[1]["name"] == "Jagged Steel"
+    assert enriched[1]["level"] == 3
+
+
 def test_collectibles_parser_and_distance_sort(tmp_path: Path) -> None:
     data_lua = tmp_path / "data.lua"
     data_lua.write_text(SAMPLE_DATA_LUA, encoding="utf-8")
@@ -75,7 +104,13 @@ def test_collectibles_missing_file(tmp_path: Path) -> None:
 
 def test_tracker_tools_registered() -> None:
     tool_names = {t.name for t in mcp._tool_manager.list_tools()}
-    for name in ("pbz_weapon_catalog", "pbz_get_inventory", "pbz_check_items_owned", "pbz_find_collectibles"):
+    for name in (
+        "pbz_weapon_catalog",
+        "pbz_get_weapons",
+        "pbz_get_inventory",
+        "pbz_check_items_owned",
+        "pbz_find_collectibles",
+    ):
         assert name in tool_names
 
 
@@ -158,3 +193,64 @@ def test_get_inventory_catalog_diff_via_mock_bridge(tmp_path: Path, monkeypatch)
     assert check_out["source"] == "cache"
     assert check_out["result"]["owned_count"] == 1
     assert check_out["result"]["missing"] == ["PE_Missing"]
+
+
+def test_get_weapons_levels_and_filters_offline(tmp_path: Path, monkeypatch) -> None:
+    from pbz_mcp import server as srv
+    from pbz_mcp.bridge import PBZBridgeClient
+    from pbz_mcp.config import PBZConfig
+
+    ipc_dir = tmp_path / "ipc"
+    ipc_dir.mkdir()
+    cfg = PBZConfig(
+        game_dir=tmp_path,
+        exe_path=tmp_path / "PBZ.exe",
+        ue4ss_dir=tmp_path / "ue4ss",
+        mods_dir=tmp_path / "ue4ss" / "Mods",
+        bridge_mod_dir=tmp_path / "ue4ss" / "Mods" / "PBZMcpBridge",
+        ipc_dir=ipc_dir,
+        ue4ss_log=tmp_path / "UE4SS.log",
+        saves_dir=tmp_path / "SaveGames",
+        saved_root=tmp_path / "Saved",
+    )
+    mock_client = PBZBridgeClient(cfg)
+    mock_client.write_inventory_cache(
+        {
+            "in_world": True,
+            "level_name": "PBZ_Xigu_WP",
+            "containers": {
+                "MainWeaponInfos": {
+                    "total": 2,
+                    "returned": 2,
+                    "items": [
+                        {"id": "Tang", "name": "Tang", "level": 10, "soul_tempered": True},
+                        {"id": "IronBlade", "name": "IronBlade", "level": 4, "soul_tempered": False},
+                    ],
+                },
+                "ShaqiWeaponInfos": {
+                    "total": 1,
+                    "returned": 1,
+                    "items": [
+                        {"id": "TigerCannon", "name": "TigerCannon", "level": 7, "soul_tempered": False},
+                    ],
+                },
+            },
+        }
+    )
+    monkeypatch.setattr(srv, "bridge", mock_client)
+
+    all_w = srv.pbz_get_weapons(prefer_live=False)
+    assert all_w["source"] == "cache"
+    assert all_w["levels_populated"] is True
+    assert all_w["primary_count"] == 2
+    assert all_w["phantom_edge_count"] == 1
+    assert all_w["primary_weapons"][0]["name"] == "Infernal Rouge"
+    assert all_w["primary_weapons"][0]["level"] == 10
+
+    high = srv.pbz_get_weapons(min_level=7, prefer_live=False)
+    assert high["primary_count"] == 1
+    assert high["phantom_edge_count"] == 1
+
+    st_only = srv.pbz_get_weapons(only_soul_tempered=True, prefer_live=False)
+    assert [w["name"] for w in st_only["primary_weapons"]] == ["Infernal Rouge"]
+    assert st_only["phantom_edge_count"] == 0

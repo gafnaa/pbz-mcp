@@ -8,7 +8,12 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from .bridge import BridgeError, PBZBridgeClient
-from .catalog import diff_owned_weapons, search_collectibles, search_weapon_catalog
+from .catalog import (
+    diff_owned_weapons,
+    enrich_weapons_list,
+    search_collectibles,
+    search_weapon_catalog,
+)
 from .config import load_config
 from .game_info import (
     get_process_status,
@@ -269,19 +274,23 @@ def _filter_inventory_result(
     return out
 
 
-def _collect_item_names(result: dict[str, Any]) -> list[str]:
+def _collect_item_names_and_st(result: dict[str, Any]) -> tuple[list[str], set[str]]:
     names: list[str] = []
+    soul_tempered_ids: set[str] = set()
     containers = result.get("containers") or {}
     if isinstance(containers, dict):
         for cdata in containers.values():
             if isinstance(cdata, dict):
                 for item in cdata.get("items") or []:
                     if isinstance(item, dict):
+                        iid = item.get("id")
                         if item.get("name"):
                             names.append(str(item["name"]))
-                        if item.get("id"):
-                            names.append(str(item["id"]))
-    return names
+                        if iid:
+                            names.append(str(iid))
+                            if item.get("soul_tempered") is True:
+                                soul_tempered_ids.add(str(iid))
+    return names, soul_tempered_ids
 
 
 @mcp.tool()
@@ -362,8 +371,74 @@ def pbz_get_inventory(
             full_cache = bridge.read_inventory_cache()
             if full_cache is not None:
                 diff_source = full_cache
-        resp["weapon_catalog_diff"] = diff_owned_weapons(_collect_item_names(diff_source))
+        names, st_ids = _collect_item_names_and_st(diff_source)
+        resp["weapon_catalog_diff"] = diff_owned_weapons(names, soul_tempered_ids=st_ids)
     return resp
+
+
+@mcp.tool()
+def pbz_get_weapons(
+    slot_type: str | None = None,
+    min_level: int | None = None,
+    only_soul_tempered: bool = False,
+    include_missing: bool = True,
+    prefer_live: bool = True,
+) -> dict[str, Any]:
+    """List owned Primary Weapons and Phantom Edges with upgrade levels, Soul-Tempered status, and missing catalog weapons.
+
+    Works live when Phantom Blade Zero is running, and automatically falls back to offline inventory_cache.json when closed.
+
+    Args:
+        slot_type: Optional filter: 'primary' or 'phantom_edge'.
+        min_level: Optional minimum upgrade level filter (e.g. 5).
+        only_soul_tempered: If True, only return weapons with Soul Tempering (bAlreadySnapSoul) enabled.
+        include_missing: If True, also include catalog weapons not yet owned.
+        prefer_live: If True, query live UE4SS bridge first and fall back to offline cache when game is closed.
+    """
+    inv_resp = pbz_get_inventory(
+        filter_text=None,
+        compare_weapon_catalog=include_missing,
+        max_per_container=500,
+        prefer_live=prefer_live,
+    )
+    result = inv_resp.get("result") or {}
+    containers = result.get("containers") or {}
+    raw_primary = (containers.get("MainWeaponInfos") or {}).get("items") or []
+    raw_edges = (containers.get("ShaqiWeaponInfos") or {}).get("items") or []
+
+    primary = enrich_weapons_list(raw_primary, "primary")
+    edges = enrich_weapons_list(raw_edges, "phantom_edge")
+
+    def _keep(w: dict[str, Any]) -> bool:
+        if min_level is not None:
+            lvl = w.get("level")
+            if lvl is None or lvl < min_level:
+                return False
+        if only_soul_tempered and w.get("soul_tempered") is not True:
+            return False
+        return True
+
+    st_filter = slot_type.strip().lower() if slot_type else None
+    primary_out = [w for w in primary if _keep(w)] if st_filter in (None, "primary") else []
+    edges_out = [w for w in edges if _keep(w)] if st_filter in (None, "phantom_edge") else []
+
+    out: dict[str, Any] = {
+        "ok": True,
+        "source": inv_resp.get("source"),
+        "cached": inv_resp.get("cached", False),
+        "cached_at": inv_resp.get("cached_at"),
+        "level_name": result.get("level_name"),
+        "primary_count": len(primary_out),
+        "phantom_edge_count": len(edges_out),
+        "levels_populated": any(w.get("level") is not None for w in primary + edges),
+        "primary_weapons": primary_out,
+        "phantom_edges": edges_out,
+    }
+    if include_missing and isinstance(inv_resp.get("weapon_catalog_diff"), dict):
+        missing = inv_resp["weapon_catalog_diff"].get("missing") or []
+        out["missing_primary"] = [w for w in missing if w["slot_type"] == "primary"]
+        out["missing_phantom_edges"] = [w for w in missing if w["slot_type"] == "phantom_edge"]
+    return out
 
 
 @mcp.tool()
