@@ -110,7 +110,7 @@ Once connected, just talk naturally to your assistant:
 
 ---
 
-## Tool Reference (30 Tools + 2 Resources)
+## Tool Reference (32 Tools + 2 Resources)
 
 ### Live Game State & UE5 Introspection
 | Tool | Description |
@@ -146,6 +146,8 @@ Once connected, just talk naturally to your assistant:
 | `pbz_restore_backup` | Restore a backup safely (blocked while `PBZ.exe` is running; auto-creates `auto-pre-restore` backup). |
 | `pbz_list_mods` | List installed UE4SS mods and their enabled status. |
 | `pbz_set_mod_enabled` | Toggle a UE4SS mod on/off via `mods.txt` or `enabled.txt`. |
+| `pbz_audit_mod_zip` | Audit a Nexus mod ZIP before installing (detects `.pak` stock `.js` overrides, loader DLL overwrites, and layout). |
+| `pbz_install_mod_zip` | Safely extract a mod ZIP to its normalized target folders, skipping bundled loader DLLs and auto-creating `enabled.txt`. |
 | `pbz_list_mod_configs` | Discover readable UE4SS, mod, and ReShade configuration files. |
 | `pbz_read_mod_config` | Read a config file strictly scoped inside the PBZ install directory. |
 | `pbz_update_mod_config` | Update a config file with path-traversal protection and automatic `.bak` backup. |

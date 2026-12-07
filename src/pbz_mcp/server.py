@@ -33,6 +33,7 @@ from .manager import (
     set_mod_enabled,
     update_mod_config,
 )
+from .mod_installer import audit_mod_zip, install_mod_zip
 
 config = load_config()
 bridge = PBZBridgeClient(config)
@@ -645,6 +646,34 @@ def pbz_close_game(force: bool = False) -> dict[str, Any]:
 def pbz_diagnose_crashes(max_findings: int = 60) -> dict[str, Any]:
     """Inspect UE4SS crash dumps (.dmp) and scan UE4SS.log for mod errors, exceptions, and slow ticks."""
     return diagnose_crashes(config, max_findings=max_findings)
+
+
+@mcp.tool()
+def pbz_audit_mod_zip(zip_path: str) -> dict[str, Any]:
+    """Audit a Nexus/mod ZIP archive before installing (detects .pak JS overrides, loader DLL overwrites, and layout)."""
+    return audit_mod_zip(config, zip_path=zip_path)
+
+
+@mcp.tool()
+def pbz_install_mod_zip(
+    zip_path: str,
+    allow_unsafe_pak_js: bool = False,
+    overwrite_loader_files: bool = False,
+    auto_enable_ue4ss: bool = True,
+) -> dict[str, Any]:
+    """Safely audit and install a Phantom Blade Zero mod ZIP into the correct target folders.
+
+    Blocks .pak archives that override stock .js scripts (which cause {ButtonText} without CPP Bypass) unless
+    allow_unsafe_pak_js=True, skips bundled UE4SS/loader DLLs by default to protect your working setup,
+    and automatically creates enabled.txt for UE4SS Lua mods.
+    """
+    return install_mod_zip(
+        config,
+        zip_path=zip_path,
+        allow_unsafe_pak_js=allow_unsafe_pak_js,
+        overwrite_loader_files=overwrite_loader_files,
+        auto_enable_ue4ss=auto_enable_ue4ss,
+    )
 
 
 def main() -> None:
