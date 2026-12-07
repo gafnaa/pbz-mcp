@@ -16,48 +16,101 @@ class WeaponEntry:
     archetype: str  # One-Handed, Dual-Wield, Two-Handed, Destructive, Ranged, Martial, Summoning, Artifice
     source: str
     notes: str = ""
+    internal_id: str | None = None
+    is_soul_tempered_variant: bool = False
 
 
 WEAPON_CATALOG: tuple[WeaponEntry, ...] = (
     # --- Primary Weapons: One-Handed ---
-    WeaponEntry("Wooden Sanguine", "primary", "One-Handed", "Story / Tutorial reward"),
-    WeaponEntry("Sanguine", "primary", "One-Handed", "Default starting blade"),
-    WeaponEntry("Jagged Steel", "primary", "One-Handed", "Dropped by Jagged Steel, the Frenzied Brute"),
-    WeaponEntry("Tianxuan Bronze Sword", "primary", "One-Handed", "World exploration / progression"),
-    WeaponEntry("The Fanatic's Broken Blade", "primary", "One-Handed", "Looted from Hua Qianxiao, the Sword Fanatic"),
+    WeaponEntry("Wooden Sanguine", "primary", "One-Handed", "Story / Tutorial reward", internal_id="WoodenSwordHun"),
+    WeaponEntry("Sanguine", "primary", "One-Handed", "Default starting blade", internal_id="Tang"),
+    WeaponEntry(
+        "Jagged Steel",
+        "primary",
+        "One-Handed",
+        "Dropped by Jagged Steel, the Frenzied Brute",
+        internal_id="IronBlade",
+    ),
+    WeaponEntry(
+        "Tianxuan Bronze Sword",
+        "primary",
+        "One-Handed",
+        "World exploration / progression",
+        internal_id="RenOuQingTongJian",
+    ),
+    WeaponEntry(
+        "The Fanatic's Broken Blade",
+        "primary",
+        "One-Handed",
+        "Looted from Hua Qianxiao, the Sword Fanatic",
+        internal_id="ChiZheCanJian",
+    ),
     WeaponEntry(
         "The Fanatic's Drunken Sword",
         "primary",
         "One-Handed",
         "Soul-Tempered via Myst in Pangzhen",
-        notes="Soul-Tempered variant",
+        notes="Soul-Tempered variant of The Fanatic's Broken Blade",
+        internal_id="ChiZheCanJian",
+        is_soul_tempered_variant=True,
     ),
-    WeaponEntry("Wild Oriole Sword", "primary", "One-Handed", "World exploration / progression"),
-    WeaponEntry("Tianmiao Wild Oriole Sword", "primary", "One-Handed", "World exploration / progression"),
-    WeaponEntry("Soft Snake Sword", "primary", "One-Handed", "World exploration / progression"),
-    WeaponEntry("Freezing Chaos", "primary", "One-Handed", "World exploration / progression"),
+    WeaponEntry(
+        "Wild Oriole Sword",
+        "primary",
+        "One-Handed",
+        "World exploration / progression",
+        internal_id="YuuBlade",
+    ),
+    WeaponEntry(
+        "Tianmiao Wild Oriole Sword",
+        "primary",
+        "One-Handed",
+        "Soul-Tempered via Myst in Pangzhen",
+        notes="Soul-Tempered variant of Wild Oriole Sword",
+        internal_id="YuuBlade",
+        is_soul_tempered_variant=True,
+    ),
+    WeaponEntry(
+        "Soft Snake Sword",
+        "primary",
+        "One-Handed",
+        "World exploration / progression",
+        internal_id="SlitheringSword",
+    ),
+    WeaponEntry(
+        "Freezing Chaos",
+        "primary",
+        "One-Handed",
+        "World exploration / progression",
+        internal_id="LuanYing",
+    ),
     WeaponEntry(
         "Infernal Rouge",
         "primary",
         "One-Handed",
         "Soul-Tempered via Myst in Pangzhen",
-        notes="Soul-Tempered variant",
+        notes="Soul-Tempered variant of Sanguine",
+        internal_id="Tang",
+        is_soul_tempered_variant=True,
     ),
-    WeaponEntry("Aureate", "primary", "One-Handed", "World exploration / progression"),
+    WeaponEntry("Aureate", "primary", "One-Handed", "World exploration / progression", internal_id="ZiMingJian"),
     # --- Primary Weapons: Dual-Wield ---
-    WeaponEntry("Sanguine Twin", "primary", "Dual-Wield", "Found in Weeping Creek Valley"),
+    WeaponEntry("Sanguine Twin", "primary", "Dual-Wield", "Found in Weeping Creek Valley", internal_id="Double"),
     WeaponEntry(
         "Shadowless Edge",
         "primary",
         "Dual-Wield",
         "Soul-Tempered via Myst in Pangzhen",
-        notes="Soul-Tempered variant",
+        notes="Soul-Tempered variant of Sanguine Twin",
+        internal_id="Double",
+        is_soul_tempered_variant=True,
     ),
     WeaponEntry(
         "White Serpent & Crimson Viper",
         "primary",
         "Dual-Wield",
         "Looted from Bai Chilian, Lady of the Twin Serpents",
+        internal_id="SnakeDual",
     ),
     WeaponEntry(
         "Fiend Saws",
@@ -66,27 +119,71 @@ WEAPON_CATALOG: tuple[WeaponEntry, ...] = (
         "Looted from Mu Xiaokui, Young Mistress of the Order",
         notes="Missable via secret phase",
     ),
-    WeaponEntry("Parting Hooks", "primary", "Dual-Wield", "World exploration / progression"),
-    WeaponEntry("Baishan Stormswords", "primary", "Dual-Wield", "World exploration / progression"),
-    WeaponEntry("Sundering Dual Axes", "primary", "Dual-Wield", "World exploration / progression"),
-    WeaponEntry("Seamless Death", "primary", "Dual-Wield", "World exploration / progression"),
-    WeaponEntry("The Lady's Fan", "primary", "Dual-Wield", "World exploration / progression"),
+    WeaponEntry("Parting Hooks", "primary", "Dual-Wield", "World exploration / progression", internal_id="DualHook"),
+    WeaponEntry(
+        "Baishan Stormswords",
+        "primary",
+        "Dual-Wield",
+        "World exploration / progression",
+        internal_id="BaiShanShuangJian",
+    ),
+    WeaponEntry(
+        "Sundering Dual Axes",
+        "primary",
+        "Dual-Wield",
+        "World exploration / progression",
+        internal_id="TianShaShuangYue",
+    ),
+    WeaponEntry(
+        "Seamless Death",
+        "primary",
+        "Dual-Wield",
+        "World exploration / progression",
+        internal_id="JadeDualChakram",
+    ),
+    WeaponEntry(
+        "The Lady's Fan",
+        "primary",
+        "Dual-Wield",
+        "World exploration / progression",
+        internal_id="FangHuaXieShan",
+    ),
     # --- Primary Weapons: Two-Handed ---
-    WeaponEntry("Sanguine Reach", "primary", "Two-Handed", "Early story / exploration"),
-    WeaponEntry("Scarlet Wraithblade", "primary", "Two-Handed", "Dropped by Hua, Deadly Betrothed"),
-    WeaponEntry("Outlaw Warblade", "primary", "Two-Handed", "Looted from Jing Ye, The Outlaw"),
-    WeaponEntry("Armybreaker", "primary", "Two-Handed", "World exploration / progression"),
+    WeaponEntry("Sanguine Reach", "primary", "Two-Handed", "Early story / exploration", internal_id="Long"),
+    WeaponEntry(
+        "Scarlet Wraithblade",
+        "primary",
+        "Two-Handed",
+        "Dropped by Hua, Deadly Betrothed",
+        internal_id="GuiTouBlade",
+    ),
+    WeaponEntry(
+        "Outlaw Warblade",
+        "primary",
+        "Two-Handed",
+        "Looted from Jing Ye, The Outlaw",
+        internal_id="ZhanMaBlade",
+    ),
+    WeaponEntry("Armybreaker", "primary", "Two-Handed", "World exploration / progression", internal_id="PoJun"),
     WeaponEntry(
         "Blazing Edge",
         "primary",
         "Two-Handed",
         "Soul-Tempered via Myst in Pangzhen",
-        notes="Soul-Tempered variant",
+        notes="Soul-Tempered variant of Sanguine Reach",
+        internal_id="Long",
+        is_soul_tempered_variant=True,
     ),
-    WeaponEntry("Juggernaut", "primary", "Two-Handed", "World exploration / progression"),
-    WeaponEntry("Crescent Blade", "primary", "Two-Handed", "World exploration / progression"),
-    WeaponEntry("Bonesaw", "primary", "Two-Handed", "World exploration / progression"),
-    WeaponEntry("Whiteshadow", "primary", "Two-Handed", "World exploration / progression"),
+    WeaponEntry("Juggernaut", "primary", "Two-Handed", "World exploration / progression", internal_id="HorizontalBlade"),
+    WeaponEntry(
+        "Crescent Blade",
+        "primary",
+        "Two-Handed",
+        "World exploration / progression",
+        internal_id="RenOuYanYueDao",
+    ),
+    WeaponEntry("Bonesaw", "primary", "Two-Handed", "World exploration / progression", internal_id="Jigsaw"),
+    WeaponEntry("Whiteshadow", "primary", "Two-Handed", "World exploration / progression", internal_id="BaiYing"),
     # --- Phantom Edges: Destructive ---
     WeaponEntry(
         "Dread Axe",
@@ -94,30 +191,35 @@ WEAPON_CATALOG: tuple[WeaponEntry, ...] = (
         "Destructive",
         "Dropped by Peng Meng, The Axemaster (Weeping Creek Valley)",
         notes="Exploration tool: breaks iron chains",
+        internal_id="BrutalAxe",
     ),
     WeaponEntry(
         "Iron Gauntlets",
         "phantom_edge",
         "Destructive",
         "Looted from Stone Hand Iron Fever (Crimson Forest)",
+        internal_id="TieGongZhuQuanTao",
     ),
     WeaponEntry(
         "Fire Meteor",
         "phantom_edge",
         "Destructive",
         "Looted from Blaze, Shadow Warden Captain (Pangzhen)",
+        internal_id="HuoLiuXing",
     ),
     WeaponEntry(
         "Wolfjaw",
         "phantom_edge",
         "Destructive",
         "Looted from Wu Xuan, the Fallen General (Pangzhen)",
+        internal_id="TanLang",
     ),
     WeaponEntry(
         "Bashpole",
         "phantom_edge",
         "Destructive",
         "Looted from Wan Jun, the Coppermaul (Mandate Encampment)",
+        internal_id="JinGua",
     ),
     WeaponEntry("War Wagon", "phantom_edge", "Destructive", "Given by Old Man Gen (Meigu Lake)"),
     WeaponEntry(
@@ -126,6 +228,7 @@ WEAPON_CATALOG: tuple[WeaponEntry, ...] = (
         "Destructive",
         "Dropped by Lei Dang (Mirage Estate)",
         notes="Exploration tool: breaks weakened stone walls",
+        internal_id="TigerCannon",
     ),
     # --- Phantom Edges: Ranged ---
     WeaponEntry(
@@ -134,16 +237,30 @@ WEAPON_CATALOG: tuple[WeaponEntry, ...] = (
         "Ranged",
         "Reward for 'Purge the Sect' quest (Weeping Creek Valley)",
         notes="Exploration tool: shoots bow targets and hanging objects",
+        internal_id="UnnamedBow",
     ),
-    WeaponEntry("Flying Dagger", "phantom_edge", "Ranged", "Reward from Quick Hand Zhang (Crimson Forest)"),
+    WeaponEntry(
+        "Flying Dagger",
+        "phantom_edge",
+        "Ranged",
+        "Reward from Quick Hand Zhang (Crimson Forest)",
+        internal_id="MiaoShouFeiDao",
+    ),
     WeaponEntry(
         "You Loong's Deluge",
         "phantom_edge",
         "Ranged",
         "Looted from You Loong, Leader of the Blackwater Crew (Pangzhen)",
+        internal_id="YouLongTou",
     ),
     WeaponEntry("Goldblaze", "phantom_edge", "Ranged", "Reward from Quick Hand Zhang's late request (Pangzhen)"),
-    WeaponEntry("One-Eyed Bow", "phantom_edge", "Ranged", "Looted from the One-Eyed Archer (Meigu Lake)"),
+    WeaponEntry(
+        "One-Eyed Bow",
+        "phantom_edge",
+        "Ranged",
+        "Looted from the One-Eyed Archer (Meigu Lake)",
+        internal_id="DuYanGong",
+    ),
     # --- Phantom Edges: Martial ---
     WeaponEntry(
         "Hunter's Chain Sickle",
@@ -151,34 +268,74 @@ WEAPON_CATALOG: tuple[WeaponEntry, ...] = (
         "Martial",
         "Dropped by The Hunt, Hunter of the Order (Weeping Creek Valley)",
         notes="Exploration tool: grapple",
+        internal_id="ShachiHook",
     ),
-    WeaponEntry("Thunder Spear", "phantom_edge", "Martial", "Looted from Chang Hong, the Thunder Spear (Pangzhen)"),
+    WeaponEntry(
+        "Thunder Spear",
+        "phantom_edge",
+        "Martial",
+        "Looted from Chang Hong, the Thunder Spear (Pangzhen)",
+        internal_id="ThunderSpear",
+    ),
     WeaponEntry(
         "Loong Trident",
         "phantom_edge",
         "Martial",
         "Looted from You Loong (Frenzied rematch, Meigu Lake)",
+        internal_id="YouLongCha",
     ),
-    WeaponEntry("Flying Guillotine", "phantom_edge", "Martial", "Late-game progression"),
+    WeaponEntry(
+        "Flying Guillotine",
+        "phantom_edge",
+        "Martial",
+        "Late-game progression",
+        internal_id="XueDiZi",
+    ),
     WeaponEntry("Ink Cut", "phantom_edge", "Martial", "Reward for 'Hero's Lament' (Mountain of Imprisonment)"),
     # --- Phantom Edges: Summoning ---
-    WeaponEntry("Kuye Temple Prayer Beads", "phantom_edge", "Summoning", "Looted from Master Bi Hai (Village of Lu)"),
-    WeaponEntry("Puppeteer's Bell", "phantom_edge", "Summoning", "Looted from Dusk, the Puppeteer (Village of Lu)"),
-    WeaponEntry("Swordsman's Summon", "phantom_edge", "Summoning", "Found in Mandate Encampment"),
+    WeaponEntry(
+        "Kuye Temple Prayer Beads",
+        "phantom_edge",
+        "Summoning",
+        "Looted from Master Bi Hai (Village of Lu)",
+        internal_id="KuYeSiZhuChuan",
+    ),
+    WeaponEntry(
+        "Puppeteer's Bell",
+        "phantom_edge",
+        "Summoning",
+        "Looted from Dusk, the Puppeteer (Village of Lu)",
+        internal_id="CaoOuSiXian",
+    ),
+    WeaponEntry(
+        "Swordsman's Summon",
+        "phantom_edge",
+        "Summoning",
+        "Found in Mandate Encampment",
+        internal_id="JianKeZhaoJiLing",
+    ),
     WeaponEntry(
         "Inanis' Radiant Fan",
         "phantom_edge",
         "Summoning",
         "Dropped by Huangxing, The Kunlun Renegade (Mount Soulrend)",
+        internal_id="XuKongHuaShan",
     ),
     # --- Phantom Edges: Artifice ---
-    WeaponEntry("Bastion", "phantom_edge", "Artifice", "Looted from Zhuo Bi, the Gatekeeper (Village of Lu)"),
+    WeaponEntry(
+        "Bastion",
+        "phantom_edge",
+        "Artifice",
+        "Looted from Zhuo Bi, the Gatekeeper (Village of Lu)",
+        internal_id="ZhuoBiDun",
+    ),
     WeaponEntry(
         "Heartrend Pipa",
         "phantom_edge",
         "Artifice",
         "Looted from Yuzan No. 3 Musician Puppet (Village of Lu)",
         notes="Upgrades into Illusory Pipa",
+        internal_id="CuiXinPiPa",
     ),
     WeaponEntry(
         "Illusory Pipa",
@@ -192,12 +349,40 @@ WEAPON_CATALOG: tuple[WeaponEntry, ...] = (
         "Artifice",
         "Bring Dormant Flaming Mane to Lei Dang (Pangzhen)",
         notes="Exploration tool: burns brambles",
+        internal_id="LionHead",
     ),
 )
+
+_BY_INTERNAL_ID: dict[tuple[str, bool], WeaponEntry] = {}
+for _w in WEAPON_CATALOG:
+    if _w.internal_id:
+        _BY_INTERNAL_ID[(_w.internal_id.lower(), _w.is_soul_tempered_variant)] = _w
 
 
 def _normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", text.lower())
+
+
+def resolve_weapon_entry(
+    item_id: str,
+    item_name: str | None = None,
+    soul_tempered: bool | None = None,
+) -> WeaponEntry | None:
+    """Resolve an internal PBZ weapon ID (and optional Soul-Tempered flag) to its catalog WeaponEntry."""
+    key = item_id.strip().lower()
+    if soul_tempered is True and (key, True) in _BY_INTERNAL_ID:
+        return _BY_INTERNAL_ID[(key, True)]
+    if (key, False) in _BY_INTERNAL_ID:
+        return _BY_INTERNAL_ID[(key, False)]
+    if (key, True) in _BY_INTERNAL_ID:
+        return _BY_INTERNAL_ID[(key, True)]
+
+    if item_name:
+        norm = _normalize(item_name)
+        for entry in WEAPON_CATALOG:
+            if _normalize(entry.name) == norm:
+                return entry
+    return None
 
 
 def search_weapon_catalog(
@@ -217,7 +402,9 @@ def search_weapon_catalog(
         if arch_filter and arch_filter not in entry.archetype.lower():
             continue
         if q_filter:
-            haystack = f"{entry.name} {entry.archetype} {entry.source} {entry.notes}".lower()
+            haystack = (
+                f"{entry.name} {entry.internal_id or ''} {entry.archetype} {entry.source} {entry.notes}"
+            ).lower()
             if q_filter not in haystack:
                 continue
         matched.append(asdict(entry))
@@ -233,16 +420,32 @@ def search_weapon_catalog(
     }
 
 
-def diff_owned_weapons(owned_names_or_ids: list[str]) -> dict[str, Any]:
-    """Cross-reference live owned item names/IDs against the PBZ weapon catalog."""
+def diff_owned_weapons(
+    owned_names_or_ids: list[str],
+    soul_tempered_ids: set[str] | None = None,
+) -> dict[str, Any]:
+    """Cross-reference live/cached owned item names and internal IDs against the PBZ weapon catalog."""
+    raw_lower = {s.strip().lower() for s in owned_names_or_ids if s}
     norm_owned = {_normalize(s) for s in owned_names_or_ids if s}
+    st_lower = {s.strip().lower() for s in (soul_tempered_ids or set()) if s}
+
     owned: list[dict[str, Any]] = []
     missing: list[dict[str, Any]] = []
 
     for entry in WEAPON_CATALOG:
         norm_name = _normalize(entry.name)
-        is_owned = any(norm_name == cand or (len(norm_name) >= 5 and norm_name in cand) for cand in norm_owned)
-        target = owned if is_owned else missing
+        name_match = any(norm_name == cand or (len(norm_name) >= 5 and norm_name in cand) for cand in norm_owned)
+
+        id_match = False
+        if entry.internal_id:
+            eid = entry.internal_id.lower()
+            if entry.is_soul_tempered_variant:
+                # Only count Soul-Tempered variant as owned via ID when soul_tempered=True was observed
+                id_match = eid in st_lower
+            else:
+                id_match = eid in raw_lower
+
+        target = owned if (name_match or id_match) else missing
         target.append(asdict(entry))
 
     return {
@@ -252,6 +455,34 @@ def diff_owned_weapons(owned_names_or_ids: list[str]) -> dict[str, Any]:
         "owned": owned,
         "missing": missing,
     }
+
+
+def enrich_weapons_list(
+    raw_items: list[dict[str, Any]],
+    default_slot_type: str,
+) -> list[dict[str, Any]]:
+    """Enrich raw MainWeaponInfos / ShaqiWeaponInfos entries with English names, archetype, level, and soul_tempered."""
+    enriched: list[dict[str, Any]] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get("id") or "")
+        raw_name = str(item.get("name") or item_id)
+        soul_tempered = item.get("soul_tempered")
+        level = item.get("level")
+        entry = resolve_weapon_entry(item_id, raw_name, soul_tempered=soul_tempered)
+        enriched.append(
+            {
+                "id": item_id,
+                "name": entry.name if entry else raw_name,
+                "slot_type": entry.slot_type if entry else default_slot_type,
+                "archetype": entry.archetype if entry else "Unknown",
+                "level": level,
+                "soul_tempered": soul_tempered,
+                "notes": entry.notes if entry else "",
+            }
+        )
+    return enriched
 
 
 # ---------------------------------------------------------------------------
