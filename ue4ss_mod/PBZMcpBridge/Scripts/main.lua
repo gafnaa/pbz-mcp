@@ -5,7 +5,7 @@
 local UEHelpers = require("UEHelpers")
 local json = require("json")
 
-local BRIDGE_VERSION = "0.4.0"
+local BRIDGE_VERSION = "0.5.0"
 local MOD_DIR = (debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*[\\/])") or "") .. "..\\"
 local IPC_DIR = MOD_DIR .. "ipc\\"
 local STATE_FILE = IPC_DIR .. "state.json"
@@ -835,9 +835,13 @@ local function read_bp_container_map(bp, field_name, filter_lower, max_items)
                 if type(val) == "number" then
                     count = val
                 elseif val ~= nil then
-                    if type(val.Count) == "number" then count = val.Count
-                    elseif type(val.Num) == "number" then count = val.Num
-                    elseif type(val.StackCount) == "number" then count = val.StackCount
+                    if type(val.ItemNum) == "number" and finite(val.ItemNum) then count = math.floor(val.ItemNum)
+                    elseif type(val.CurNum) == "number" and finite(val.CurNum) then count = math.floor(val.CurNum)
+                    elseif type(val.OwnedNum) == "number" and finite(val.OwnedNum) then count = math.floor(val.OwnedNum)
+                    elseif type(val.Count) == "number" and finite(val.Count) then count = math.floor(val.Count)
+                    elseif type(val.Num) == "number" and finite(val.Num) then count = math.floor(val.Num)
+                    elseif type(val.StackCount) == "number" and finite(val.StackCount) then count = math.floor(val.StackCount)
+                    elseif type(val.Quantity) == "number" and finite(val.Quantity) then count = math.floor(val.Quantity)
                     end
 
                     if level == nil then
@@ -849,6 +853,8 @@ local function read_bp_container_map(bp, field_name, filter_lower, max_items)
                             level = math.floor(val.AccessoryLevel)
                         elseif type(val.MedicineLevel) == "number" and finite(val.MedicineLevel) then
                             level = math.floor(val.MedicineLevel)
+                        elseif type(val.CurLevel) == "number" and finite(val.CurLevel) then
+                            level = math.floor(val.CurLevel)
                         elseif type(val.Level) == "number" and finite(val.Level) then
                             level = math.floor(val.Level)
                         end
@@ -861,6 +867,26 @@ local function read_bp_container_map(bp, field_name, filter_lower, max_items)
                 end
             end)
 
+            -- Fallback: query PBZBackPackSubsystem:GetItemNumInfo(FName, outOwned, outMax) for Inventories counts
+            if count == nil and field_name == "Inventories" then
+                pcall(function()
+                    local out_owned, out_max = {}, {}
+                    local r1, r2 = bp:GetItemNumInfo(FName(sid), out_owned, out_max)
+                    if type(r1) == "number" and finite(r1) and r1 >= 0 then
+                        count = math.floor(r1)
+                    elseif type(r2) == "number" and finite(r2) and r2 >= 0 then
+                        count = math.floor(r2)
+                    else
+                        for _, k_out in ipairs({ "CurNum", "OwnedNum", "ItemNum", "Num", "OutNum", "OutValue", 1 }) do
+                            if type(out_owned[k_out]) == "number" and finite(out_owned[k_out]) then
+                                count = math.floor(out_owned[k_out])
+                                break
+                            end
+                        end
+                    end
+                end)
+            end
+
             items[#items + 1] = {
                 id = sid,
                 name = display,
@@ -872,6 +898,78 @@ local function read_bp_container_map(bp, field_name, filter_lower, max_items)
     end)
     if not ok_iter then return nil end
     return { total = total, returned = #items, items = items }
+end
+
+local function read_equipped_slots(bp, getter_names, array_field_names, max_slots)
+    local out = {}
+    local seen = {}
+
+    -- 1. Try indexed getter methods like GetMainWeaponID(i) / GetShaqiWeaponID(i)
+    for _, gname in ipairs(getter_names) do
+        local fn_ok = pcall(function() return bp[gname] end)
+        if fn_ok and bp[gname] ~= nil then
+            for i = 0, max_slots - 1 do
+                local ok_id, raw_id = pcall(function() return bp[gname](bp, i) end)
+                if ok_id then
+                    local sid = fname_str(raw_id)
+                    if sid and sid ~= "" and sid ~= "None" and not seen[sid] then
+                        seen[sid] = true
+                        out[#out + 1] = { slot = i, id = sid }
+                    end
+                end
+            end
+            if #out > 0 then return out end
+        end
+    end
+
+    -- 2. Try TArray<FName> properties on PBZBackPackSubsystem
+    for _, fname in ipairs(array_field_names) do
+        local ok_arr, arr = pcall(function() return bp[fname] end)
+        if ok_arr and arr ~= nil and arr.GetArrayNum then
+            local ok_n, n = pcall(function() return arr:GetArrayNum() end)
+            if ok_n and type(n) == "number" and n > 0 then
+                for i = 1, math.min(n, max_slots) do
+                    local sid = fname_str(unwrap(arr[i]))
+                    if sid and sid ~= "" and sid ~= "None" and not seen[sid] then
+                        seen[sid] = true
+                        out[#out + 1] = { slot = i - 1, id = sid }
+                    end
+                end
+                if #out > 0 then return out end
+            end
+        end
+    end
+
+    return out
+end
+
+local function read_loadout(player, bp)
+    if not (valid(player) and valid(bp)) then
+        return {
+            equipped_primary = {},
+            equipped_phantom_edges = {},
+            equipped_accessories = {},
+        }
+    end
+
+    local eq_primary = read_equipped_slots(
+        bp,
+        { "GetAssembleMainWeaponID", "GetMainWeaponID", "GetEquipMainWeaponID", "GetNormalWeaponID" },
+        { "AssembleMainWeaponIDs", "EquipMainWeaponIDs", "EquippedMainWeapons", "MainWeaponSlots", "CurMainWeaponIDs" },
+        4
+    )
+    local eq_edges = read_equipped_slots(
+        bp,
+        { "GetAssembleShaqiWeaponID", "GetShaqiWeaponID", "GetShaChiWeaponID", "GetEquipShaqiWeaponID" },
+        { "AssembleShaqiWeaponIDs", "EquipShaqiWeaponIDs", "EquippedShaqiWeapons", "ShaqiWeaponSlots", "CurShaqiWeaponIDs" },
+        4
+    )
+
+    return {
+        equipped_primary = eq_primary,
+        equipped_phantom_edges = eq_edges,
+        equipped_accessories = read_accessories(player, true),
+    }
 end
 
 local function build_inventory_snapshot(filter_lower, max_per)
@@ -937,6 +1035,7 @@ local function build_inventory_snapshot(filter_lower, max_per)
         level_name = level_name,
         ng_cycle = cached_ng_cycle,
         equipped_accessories = read_accessories(player, true),
+        loadout = read_loadout(player, bp),
         containers = containers,
     }
 end
@@ -968,6 +1067,14 @@ function handlers.get_weapons()
         primary_weapons = (main_c and main_c.items) or {},
         phantom_edges = (shaqi_c and shaqi_c.items) or {},
     }
+end
+
+function handlers.get_loadout()
+    local snap = build_inventory_snapshot(nil, 500)
+    if snap.in_world then
+        write_json_file(INVENTORY_CACHE_FILE, snap)
+    end
+    return snap
 end
 
 function handlers.check_items_owned(params)

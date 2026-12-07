@@ -34,6 +34,7 @@ from .manager import (
     update_mod_config,
 )
 from .mod_installer import audit_mod_zip, install_mod_zip
+from .planner import build_loadout_summary, plan_upgrade_materials
 
 config = load_config()
 bridge = PBZBridgeClient(config)
@@ -440,6 +441,87 @@ def pbz_get_weapons(
         out["missing_primary"] = [w for w in missing if w["slot_type"] == "primary"]
         out["missing_phantom_edges"] = [w for w in missing if w["slot_type"] == "phantom_edge"]
     return out
+
+
+@mcp.tool()
+def pbz_get_loadout(prefer_live: bool = True) -> dict[str, Any]:
+    """Read equipped Primary Weapons, Phantom Edges, Accessories, and Gourd/Medicine levels (live or offline cache)."""
+    inv_resp = pbz_get_inventory(
+        filter_text=None,
+        compare_weapon_catalog=False,
+        max_per_container=500,
+        prefer_live=prefer_live,
+    )
+    summary = build_loadout_summary(inv_resp.get("result") or {})
+    return {
+        "ok": True,
+        "source": inv_resp.get("source"),
+        "cached": inv_resp.get("cached", False),
+        "cached_at": inv_resp.get("cached_at"),
+        **summary,
+    }
+
+
+@mcp.tool()
+def pbz_material_tracker(
+    category: str | None = None,
+    query: str | None = None,
+    max_count: int | None = None,
+    map_name: str | None = None,
+    use_live_position: bool = False,
+    spots_per_material: int = 5,
+    prefer_live: bool = True,
+) -> dict[str, Any]:
+    """Track upgrade material stock (Weapon_Material_*, Ac_Material_*, Medi_Material_*, Reforge) linked to PBZMapMarkers farming locations.
+
+    Works fully offline using inventory_cache.json + PBZMapMarkers/Scripts/data.lua, or live with distance sorting.
+
+    Args:
+        category: Optional category: 'weapon_metal', 'weapon_special', 'accessory', 'medicine', 'reforge', 'utility'.
+        query: Optional substring filter matched against material ID or localized name (e.g. 'Broadplate', 'Healer', 'Weapon_Material_08').
+        max_count: Optional upper bound on owned quantity to spotlight low-stock materials.
+        map_name: Optional map filter (e.g. 'HouJie', 'PangZhen', 'XiGu', 'XiMeng').
+        use_live_position: If True, sort farming spots by 3D distance from your live in-game player coordinates.
+        spots_per_material: Maximum farming spots returned per material (up to 25).
+        prefer_live: If True, read live inventory when game is running and fall back to offline cache when closed.
+    """
+    inv_resp = pbz_get_inventory(
+        filter_text=None,
+        compare_weapon_catalog=False,
+        max_per_container=500,
+        prefer_live=prefer_live,
+    )
+    near: tuple[float, float, float] | None = None
+    if use_live_position:
+        snap = bridge.read_snapshot()
+        loc = None
+        if snap and snap.get("_snapshot_fresh") and isinstance(snap.get("player"), dict):
+            loc = snap["player"].get("location")
+        if loc is None:
+            live_resp = bridge.call("get_state", {"include_attributes": False})
+            loc = ((live_resp.get("result") or {}).get("player") or {}).get("location")
+        if not isinstance(loc, dict) or not all(k in loc for k in ("x", "y", "z")):
+            raise BridgeError("Could not read live player location (make sure you are loaded in-world).")
+        near = (float(loc["x"]), float(loc["y"]), float(loc["z"]))
+
+    data_lua = config.mods_dir / "PBZMapMarkers" / "Scripts" / "data.lua"
+    report = plan_upgrade_materials(
+        inventory_payload=inv_resp.get("result") or {},
+        data_lua_path=data_lua,
+        category=category,
+        query=query,
+        max_count=max_count,
+        map_name=map_name,
+        near=near,
+        spots_per_material=spots_per_material,
+    )
+    return {
+        "ok": True,
+        "source": inv_resp.get("source"),
+        "cached": inv_resp.get("cached", False),
+        "cached_at": inv_resp.get("cached_at"),
+        **report,
+    }
 
 
 @mcp.tool()
